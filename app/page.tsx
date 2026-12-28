@@ -32,11 +32,11 @@ export default function Home() {
     },
   ];
 
-  const stats = [
-    { value: "99.9%", label: "Uptime" },
-    { value: "10k+", label: "Items Tracked" },
-    { value: "50%", label: "Time Saved" },
-    { value: "24/7", label: "Monitoring" },
+    const stats = [
+    { value: "100%", label: "Free to Use" },
+    { value: "Easy", label: "Setup" },
+    { value: "Real-time", label: "Updates" },
+    { value: "24/7", label: "Access" },
   ];
 
   return (
@@ -84,14 +84,14 @@ export default function Home() {
           </motion.h1>
 
           {/* Subtitle */}
-          <motion.p
+                    <motion.p
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.4 }}
             className="text-xl md:text-2xl text-gray-300 mb-12 max-w-3xl mx-auto leading-relaxed"
           >
-            Visualize your inventory, predict restocks, and monitor your earnings – all in one powerful platform.
-            <span className="text-blue-400 font-semibold"> Boost efficiency by 50%</span> with AI-driven insights.
+            Visualize your inventory, predict restocks, and monitor your earnings – all in one clean platform.
+            <span className="text-blue-400 font-semibold"> Built to help you stay organized</span> without the complexity.
           </motion.p>
 
           {/* CTA Buttons */}
@@ -101,13 +101,26 @@ export default function Home() {
             transition={{ duration: 0.8, delay: 0.5 }}
             className="flex flex-col sm:flex-row gap-4 justify-center items-center mb-16"
           >
-            <Link
+                        <Link
               href="/login"
               className="group inline-flex items-center gap-3 px-8 py-4 text-lg font-semibold bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 transform hover:scale-105"
             >
               Get Started Free
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
             </Link>
+            <button
+              onClick={async () => {
+                try {
+                  const res = await fetch('/api/auth/demo', { method: 'POST' });
+                  if (res.ok) window.location.href = '/dashboard';
+                } catch (err) {
+                  console.error('Demo login failed', err);
+                }
+              }}
+              className="px-8 py-4 text-lg font-semibold bg-white/10 hover:bg-white/20 text-white rounded-xl backdrop-blur-sm border border-white/20 transition-all duration-300 transform hover:scale-105"
+            >
+              Try Demo
+            </button>
           </motion.div>
 
           {/* Stats Section */}
@@ -201,11 +214,11 @@ export default function Home() {
         >
           <div className="max-w-4xl mx-auto bg-white/5 backdrop-blur-lg rounded-3xl p-12 border border-white/10">
             <Shield className="w-16 h-16 mx-auto mb-6 text-green-400" />
-            <h3 className="text-3xl font-bold text-white mb-4">
-              Ready to Transform Your Inventory Management?
+                        <h3 className="text-3xl font-bold text-white mb-4">
+              Ready to Simplify Your Stock Management?
             </h3>
             <p className="text-xl text-gray-300 mb-8 max-w-2xl mx-auto">
-              Join thousands of businesses already using Smart Stock Manager to streamline their operations.
+              Start tracking your inventory more effectively today. It's free, open, and easy to use.
             </p>
             <Link
               href="/login"

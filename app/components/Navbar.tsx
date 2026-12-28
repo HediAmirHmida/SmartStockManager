@@ -93,8 +93,8 @@ export default function Navbar() {
                       setDropdownOpen(false);
                       try {
                         const res = await fetch('/api/auth/logout');
-                        if (res.ok) {
-                          window.location.href = "/login";
+                                                if (res.ok) {
+                          window.location.href = "/";
                         } else {
                           alert("Logout failed.");
                         }
