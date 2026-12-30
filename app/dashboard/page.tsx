@@ -1,236 +1,157 @@
-'use client';
+'use client'
 
-import { motion } from 'framer-motion';
-import Link from 'next/link';
-import { useState, useEffect } from 'react';
-import { Package, AlertTriangle, TrendingUp, Euro, ArrowRight, BarChart3 } from 'lucide-react';
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { ArrowRight } from 'lucide-react'
+import { AreaChart, Area, XAxis, Tooltip, ResponsiveContainer } from 'recharts'
 
-interface DashboardStats {
-  totalItems: number;
-  lowStockCount: number;
-  totalEarnings: number;
-  restockAlerts: number;
-  totalCategories: number;
-}
+interface Category { id: number; name: string; items: { id: number; quantity: number }[] }
+interface LowStock { id: number; name: string; quantity: number }
+interface Prediction { itemId: number; itemName: string; quantity: number; daysUntilOut: number | null }
+interface Summary { itemName?: string; name?: string; _sum: { total: number | null } }
+interface Day { date: string; total: number }
+type Data = [Category[], LowStock[], Prediction[], Summary[], Day[]]
+
+const URLS = ['/api/category', '/api/low-stock', '/api/restock-prediction', '/api/sale?type=summary', '/api/sale?type=by-date']
+const euro = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' })
+const shortDate = (d: string) =>
+  new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const panel = 'rounded-xl border border-zinc-800 bg-zinc-900/40 p-5'
 
 export default function DashboardPage() {
-  const [stats, setStats] = useState<DashboardStats>({
-    totalItems: 0,
-    lowStockCount: 0,
-    totalEarnings: 0,
-    restockAlerts: 0,
-    totalCategories: 0,
-  });
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<Data | null>(null)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        // Fetch all data in parallel
-        const [categoriesRes, lowStockRes, earningsRes, predictionsRes] = await Promise.all([
-          fetch('/api/category'),
-          fetch('/api/low-stock'),
-          fetch('/api/sale?type=summary'),
-          fetch('/api/restock-prediction'),
-        ]);
+    Promise.all(
+      URLS.map(async (url) => {
+        const res = await fetch(url, { cache: 'no-store' })
+        if (!res.ok) throw new Error(url)
+        return res.json()
+      })
+    )
+      .then((results) => setData(results as Data))
+      .catch(() => setFailed(true))
+  }, [])
 
-        const categories = await categoriesRes.json();
-        const lowStock = await lowStockRes.json();
-        const earnings = await earningsRes.json();
-        const predictions = await predictionsRes.json();
+  if (!data) {
+    return (
+      <main className="min-h-screen bg-[#0a0a0a] p-6 text-zinc-500">
+        {failed ? 'Couldn’t load your dashboard. Refresh to try again.' : 'Loading your dashboard…'}
+      </main>
+    )
+  }
 
-        // Calculate stats
-        const totalItems = categories.reduce((sum: number, cat: any) => sum + cat.items.length, 0);
-        const totalEarnings = earnings.reduce((sum: number, e: any) => sum + (e._sum.total || 0), 0);
-        const restockAlerts = predictions.filter((p: any) => p.daysUntilOut !== null && p.daysUntilOut <= 7).length;
+  const [categories, lowStock, predictions, summary, byDate] = data
+  const items = categories.flatMap((c) => c.items)
+  const revenue = summary.reduce((sum, e) => sum + Number(e._sum.total ?? 0), 0)
 
-        setStats({
-          totalItems,
-          lowStockCount: lowStock.length,
-          totalEarnings,
-          restockAlerts,
-          totalCategories: categories.length,
-        });
-      } catch (error) {
-        console.error('Error fetching dashboard stats:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
+  // Same rules as the Restock page: 3 days or less is urgent, 7 or less is soon
+  const ids = new Set([...lowStock.map((i) => i.id), ...predictions.map((p) => p.itemId)])
+  const attention = [...ids]
+    .map((id) => {
+      const low = lowStock.find((i) => i.id === id)
+      const p = predictions.find((x) => x.itemId === id)
+      const quantity = p?.quantity ?? low?.quantity ?? 0
+      const days = quantity === 0 ? 0 : p?.daysUntilOut ?? null
+      return { id, name: p?.itemName ?? low?.name, quantity, days, low: !!low }
+    })
+    .filter((r) => r.low || (r.days !== null && r.days <= 7))
+    .sort((a, b) => (a.days ?? Infinity) - (b.days ?? Infinity) || a.quantity - b.quantity)
 
-    fetchStats();
-  }, []);
+  const days = new Map<string, number>()
+  byDate.forEach((d) => {
+    const key = d.date.slice(0, 10)
+    days.set(key, (days.get(key) ?? 0) + Number(d.total))
+  })
+  const trend = [...days]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-14)
+    .map(([date, total]) => ({ date, total }))
 
-  const cards = [
-    {
-      title: 'Inventory Overview',
-      description: 'Manage your stock levels',
-      href: '/inventory',
-      icon: Package,
-      gradient: 'from-blue-500 to-blue-700',
-      bgColor: 'bg-blue-500/10',
-      iconColor: 'text-blue-400',
-      stat: stats.totalItems,
-      statLabel: 'Total Items',
-      subStat: `${stats.totalCategories} Categories`,
-    },
-    {
-      title: 'Restock Predictions',
-      description: 'Smart restock alerts',
-      href: '/restock',
-      icon: AlertTriangle,
-      gradient: 'from-green-500 to-green-700',
-      bgColor: 'bg-green-500/10',
-      iconColor: 'text-green-400',
-      stat: stats.restockAlerts,
-      statLabel: 'Urgent Alerts',
-      subStat: `${stats.lowStockCount} Low Stock`,
-    },
-    {
-      title: 'Earnings Tracker',
-      description: 'Analyze revenue & sales',
-      href: '/earnings',
-      icon: TrendingUp,
-      gradient: 'from-yellow-500 to-yellow-700',
-      bgColor: 'bg-yellow-500/10',
-      iconColor: 'text-yellow-400',
-      stat: `€${stats.totalEarnings.toFixed(2)}`,
-      statLabel: 'Total Earnings',
-      subStat: 'All time revenue',
-    },
-  ];
+  const best = [...summary].sort((a, b) => Number(b._sum.total ?? 0) - Number(a._sum.total ?? 0)).slice(0, 5)
+
+  const stats = [
+    { label: 'Products', value: items.length, note: `${categories.length} categories`, href: '/inventory' },
+    { label: 'Units in stock', value: items.reduce((s, i) => s + i.quantity, 0), note: 'Across all products', href: '/inventory' },
+    { label: 'Need attention', value: attention.length, note: 'Low or running out', href: '/restock', alert: attention.length > 0 },
+    { label: 'Total revenue', value: euro.format(revenue), note: 'All time', href: '/earnings' },
+  ]
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-[#0f2027] to-[#203a43] px-6 py-12">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8 }}
-        className="max-w-7xl mx-auto"
-      >
-        <div className="text-center mb-12">
-          <motion.h1
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8 }}
-            className="text-5xl font-bold text-white mb-4"
-          >
-            Dashboard
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.8, delay: 0.2 }}
-            className="text-gray-300 text-lg"
-          >
-            Welcome to your stock manager. Monitor inventory, track earnings, and optimize restocking.
-          </motion.p>
-        </div>
+    <main className="min-h-screen bg-[#0a0a0a] p-6 text-zinc-100">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <header>
+          <h1 className="mb-2 text-4xl font-bold tracking-tight text-white">Dashboard</h1>
+          <p className="text-zinc-500">
+            {items.length === 0
+              ? 'Start by adding your products on the Inventory page.'
+              : attention.length === 0 ? 'Your stock looks fine right now.' : `${attention.length} ${attention.length === 1 ? 'product needs' : 'products need'} your attention.`}
+          </p>
+        </header>
 
-        {/* Quick Stats Bar */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.3 }}
-          className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10"
-        >
-          <div className="bg-white/5 backdrop-blur-lg rounded-xl p-4 border border-white/10">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-blue-500/20 rounded-lg">
-                <Package className="w-5 h-5 text-blue-400" />
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Total Items</p>
-                <p className="text-white text-xl font-bold">{loading ? '...' : stats.totalItems}</p>
-              </div>
-            </div>
-          </div>
-          <div className="bg-white/5 backdrop-blur-lg rounded-xl p-4 border border-white/10">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-red-500/20 rounded-lg">
-                <AlertTriangle className="w-5 h-5 text-red-400" />
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Low Stock</p>
-                <p className="text-white text-xl font-bold">{loading ? '...' : stats.lowStockCount}</p>
-              </div>
-            </div>
-          </div>
-          <div className="bg-white/5 backdrop-blur-lg rounded-xl p-4 border border-white/10">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-green-500/20 rounded-lg">
-                <BarChart3 className="w-5 h-5 text-green-400" />
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Categories</p>
-                <p className="text-white text-xl font-bold">{loading ? '...' : stats.totalCategories}</p>
-              </div>
-            </div>
-          </div>
-          <div className="bg-white/5 backdrop-blur-lg rounded-xl p-4 border border-white/10">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-yellow-500/20 rounded-lg">
-                <Euro className="w-5 h-5 text-yellow-400" />
-              </div>
-              <div>
-                <p className="text-gray-400 text-xs">Total Revenue</p>
-                <p className="text-white text-xl font-bold">
-                  {loading ? '...' : `€${stats.totalEarnings.toFixed(0)}`}
-                </p>
-              </div>
-            </div>
-          </div>
-        </motion.div>
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {stats.map((s) => (
+            <Link key={s.label} href={s.href} className={`${panel} group hover:border-zinc-600`}>
+              <p className="flex items-center justify-between text-sm text-zinc-500">
+                {s.label} <ArrowRight className="h-4 w-4 group-hover:text-white" />
+              </p>
+              <p className={`mt-2 text-2xl font-bold tabular-nums sm:text-3xl ${s.alert ? 'text-amber-400' : ''}`}>{s.value}</p>
+              <p className="mt-1 text-sm text-zinc-500">{s.note}</p>
+            </Link>
+          ))}
+        </section>
 
-        {/* Feature Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {cards.map((card, index) => {
-            const Icon = card.icon;
-            return (
-              <Link key={card.href} href={card.href}>
-                <motion.div
-                  initial={{ opacity: 0, y: 50 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, delay: 0.4 + index * 0.1 }}
-                  className="group relative bg-white/5 backdrop-blur-lg rounded-2xl p-6 border border-white/10 hover:border-white/20 transition-all duration-300 hover:scale-105 hover:shadow-2xl cursor-pointer overflow-hidden"
-                >
-                  {/* Gradient overlay on hover */}
-                  <div className={`absolute inset-0 bg-gradient-to-br ${card.gradient} opacity-0 group-hover:opacity-10 transition-opacity duration-300`} />
-                  
-                  <div className="relative z-10">
-                    {/* Icon and Header */}
-                    <div className="flex items-start justify-between mb-4">
-                      <div className={`p-3 ${card.bgColor} rounded-xl`}>
-                        <Icon className={`w-6 h-6 ${card.iconColor}`} />
-                      </div>
-                      <ArrowRight className="w-5 h-5 text-gray-400 group-hover:text-white group-hover:translate-x-1 transition-all" />
-                    </div>
+        <section className="grid gap-4 lg:grid-cols-5">
+          <div className={`${panel} lg:col-span-3`}>
+            <h2 className="mb-4 font-semibold">Revenue, last {trend.length} sales days</h2>
+            {trend.length === 0 ? (
+              <p className="py-16 text-center text-sm text-zinc-500">No sales recorded yet.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height={260}>
+                <AreaChart data={trend}>
+                  <XAxis dataKey="date" tickFormatter={shortDate} stroke="#71717a" fontSize={12} tickLine={false} />
+                  <Tooltip
+                    contentStyle={{ background: '#18181b', border: '1px solid #3f3f46', borderRadius: 8 }}
+                    labelFormatter={(l) => shortDate(String(l))}
+                    formatter={(v) => [euro.format(Number(v)), 'Revenue']}
+                  />
+                  <Area type="monotone" dataKey="total" stroke="#34d399" strokeWidth={2} fill="#34d399" fillOpacity={0.1} dot={{ r: 3 }} />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </div>
 
-                    {/* Title and Description */}
-                    <h2 className="text-xl font-bold text-white mb-2 group-hover:text-white transition-colors">
-                      {card.title}
-                    </h2>
-                    <p className="text-gray-400 text-sm mb-6 group-hover:text-gray-300 transition-colors">
-                      {card.description}
-                    </p>
+          <div className={`${panel} lg:col-span-2`}>
+            <h2 className="mb-4 font-semibold">Restock first</h2>
+            {attention.length === 0 && <p className="text-sm text-zinc-500">Nothing to restock.</p>}
+            <ul className="divide-y divide-zinc-800">
+              {attention.slice(0, 5).map((r) => (
+                <li key={r.id} className="flex justify-between gap-3 py-3 text-sm">
+                  <span className="truncate">{r.name}</span>
+                  <span className={`shrink-0 ${r.days !== null && r.days <= 3 ? 'text-red-400' : 'text-amber-400'}`}>
+                    {r.quantity === 0 ? 'Out of stock' : `${r.quantity} left${r.days !== null ? `, ${r.days} ${r.days === 1 ? 'day' : 'days'}` : ''}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
 
-                    {/* Stats */}
-                    <div className="pt-4 border-t border-white/10">
-                      <div className="flex items-baseline gap-2 mb-1">
-                        <span className="text-3xl font-bold text-white">
-                          {loading ? '...' : card.stat}
-                        </span>
-                      </div>
-                      <p className="text-gray-400 text-sm">{card.statLabel}</p>
-                      <p className="text-gray-500 text-xs mt-1">{card.subStat}</p>
-                    </div>
-                  </div>
-                </motion.div>
-              </Link>
-            );
-          })}
-        </div>
-      </motion.div>
+        {best.length > 0 && (
+          <section className={panel}>
+            <h2 className="mb-2 font-semibold">Best sellers by revenue</h2>
+            <ol className="divide-y divide-zinc-800">
+              {best.map((b, i) => (
+                <li key={i} className="flex justify-between gap-3 py-3 text-sm">
+                  <span className="truncate">{b.itemName ?? b.name ?? 'Unnamed item'}</span>
+                  <span className="tabular-nums text-zinc-400">{euro.format(Number(b._sum.total ?? 0))}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+      </div>
     </main>
-  );
+  )
 }

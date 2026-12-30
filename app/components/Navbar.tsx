@@ -30,14 +30,15 @@ export default function Navbar() {
 
   const isActive = (href: string) => pathname === href
 
-  return (
-    <header className="sticky top-0 z-50 bg-gradient-to-br from-[#0f2027]/80 to-[#203a43]/80 backdrop-blur-lg border-b border-white/10 shadow-lg">
+    return (
+    <header className="sticky top-0 z-50 bg-black/50 backdrop-blur-md border-b border-zinc-800/50">
 
       <nav className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
         <Link 
           href="/dashboard" 
-          className="text-2xl font-bold bg-gradient-to-r from-white to-blue-100 bg-clip-text text-transparent hover:from-blue-300 hover:to-blue-500 transition-all"
+          className="text-xl font-bold text-white tracking-tight flex items-center gap-2 hover:opacity-80 transition-opacity"
         >
+          <Package className="w-5 h-5 text-blue-500" />
           Smart Stock Manager
         </Link>
 
@@ -48,10 +49,10 @@ export default function Navbar() {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
                   isActive(link.href)
-                    ? 'bg-blue-600/20 text-blue-300 border border-blue-500/30'
-                    : 'text-gray-300 hover:text-white hover:bg-white/5'
+                    ? 'bg-zinc-800 text-white'
+                    : 'text-zinc-400 hover:text-white hover:bg-zinc-800/50'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -62,32 +63,30 @@ export default function Navbar() {
 
           {/* Profile Dropdown */}
           <div className="relative ml-4" ref={dropdownRef}>
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+            <button
               onClick={() => setDropdownOpen(prev => !prev)}
-              className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center cursor-pointer hover:from-blue-400 hover:to-blue-500 transition-all shadow-lg"
+              className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center cursor-pointer hover:bg-zinc-700 transition-all border border-zinc-700"
             >
-              <User className="w-5 h-5 text-white" />
-            </motion.button>
+              <User className="w-4 h-4 text-zinc-300" />
+            </button>
 
             <AnimatePresence>
               {dropdownOpen && (
                 <motion.div
-                  initial={{ opacity: 0, y: -10, scale: 0.95 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -10, scale: 0.95 }}
-                  className="absolute right-0 mt-2 w-48 bg-white/10 backdrop-blur-lg rounded-xl shadow-2xl border border-white/20 z-50 overflow-hidden"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 10 }}
+                  className="absolute right-0 mt-2 w-48 bg-zinc-900 rounded-xl shadow-2xl border border-zinc-800 z-50 overflow-hidden"
                 >
                   <Link
                     href="/profile"
-                    className="flex items-center gap-3 px-4 py-3 text-white hover:bg-white/10 transition-all"
+                    className="flex items-center gap-3 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 transition-all"
                     onClick={() => setDropdownOpen(false)}
                   >
                     <Settings className="w-4 h-4" />
                     <span>Profile Settings</span>
                   </Link>
-                  <div className="h-px bg-white/10" />
+                  <div className="h-px bg-zinc-800" />
                   <button
                     onClick={async () => {
                       setDropdownOpen(false);
@@ -103,7 +102,7 @@ export default function Navbar() {
                         alert("An error occurred during logout.");
                       }
                     }}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-red-300 hover:bg-red-500/20 transition-all text-left"
+                    className="w-full flex items-center gap-3 px-4 py-3 text-sm text-red-400 hover:bg-red-900/20 transition-all text-left"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>Log Out</span>
@@ -116,4 +115,5 @@ export default function Navbar() {
       </nav>
     </header>
   )
+
 }
