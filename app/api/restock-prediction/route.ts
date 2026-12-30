@@ -1,31 +1,43 @@
-// /api/restock-prediction/route.ts
 import { NextResponse } from 'next/server'
 import prisma from '../../lib/prisma'
 import { requireAuth } from '../../lib/auth'
 
-export async function GET() {
-  try {
-    const user = await requireAuth();
+const DAY = 86_400_000
+const WINDOW_DAYS = 30 // only recent sales count toward the rate
+const MIN_DAYS = 7 // stops one early sale from looking like a huge daily rate
 
+export async function GET() {
+  let user
+  try {
+    user = await requireAuth()
+  } catch {
+    return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
+  }
+
+  try {
     const items = await prisma.item.findMany({
       where: { userId: user.id },
-      include: { sales: true }
+      include: { sales: { select: { quantity: true, createdAt: true } } },
     })
 
+    const now = Date.now()
+
     const predictions = items.map((item) => {
-      const sales = item.sales
-      const totalSold = sales.reduce((sum, s) => sum + s.quantity, 0)
+      const firstSale = item.sales.reduce((min, s) => Math.min(min, s.createdAt.getTime()), now)
+      const days = Math.min(WINDOW_DAYS, Math.max(MIN_DAYS, Math.ceil((now - firstSale) / DAY)))
+      const sold = item.sales
+        .filter((s) => now - s.createdAt.getTime() <= WINDOW_DAYS * DAY)
+        .reduce((sum, s) => sum + s.quantity, 0)
+      const dailyRate = sold / days
 
-      // Calculate days since first sale or use a minimum of 7 days for more realistic averages
-      const firstSaleDate = sales.length > 0 ? Math.min(...sales.map(s => s.createdAt.getTime())) : Date.now()
-      const daysSinceFirstSale = Math.max(1, Math.ceil((Date.now() - firstSaleDate) / (1000 * 60 * 60 * 24)))
-      const days = Math.max(7, new Set(sales.map(s => s.createdAt.toISOString().split('T')[0])).size || 1) // Minimum 7 days
-      const dailyRate = totalSold / days
+      const daysUntilOut =
+        item.quantity <= 0 ? 0 : dailyRate > 0 ? Math.floor(item.quantity / dailyRate) : null
 
-      const daysUntilOut = dailyRate > 0 ? Math.max(0, Math.floor(item.quantity / dailyRate)) : null
-      const estimatedRestockDate = daysUntilOut && daysUntilOut <= 30
-        ? new Date(Date.now() + daysUntilOut * 86400000).toISOString().split('T')[0]
-        : null
+      // This is the day stock is expected to run out. The name is kept so the page still works.
+      const estimatedRestockDate =
+        daysUntilOut !== null && daysUntilOut <= 30
+          ? new Date(now + daysUntilOut * DAY).toISOString().slice(0, 10)
+          : null
 
       return {
         itemId: item.id,
@@ -33,13 +45,13 @@ export async function GET() {
         quantity: item.quantity,
         dailyRate: dailyRate.toFixed(2),
         daysUntilOut,
-        estimatedRestockDate
+        estimatedRestockDate,
       }
     })
 
     return NextResponse.json(predictions)
   } catch (error) {
-    console.error('Error fetching restock predictions:', error);
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    console.error('Error fetching restock predictions:', error)
+    return NextResponse.json({ error: 'Couldn’t calculate predictions' }, { status: 500 })
   }
 }

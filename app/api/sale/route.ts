@@ -1,134 +1,110 @@
-import { NextRequest, NextResponse } from 'next/server';
-import prisma from '../../lib/prisma';
-import { requireAuth } from '../../lib/auth';
+import { NextRequest, NextResponse } from 'next/server'
+import prisma from '../../lib/prisma'
+import { requireAuth } from '../../lib/auth'
+
+const fail = (error: string, status: number) => NextResponse.json({ error }, { status })
 
 export async function POST(req: NextRequest) {
+  let user
   try {
-    const user = await requireAuth();
-    const { itemId, quantity, price } = await req.json();
+    user = await requireAuth()
+  } catch {
+    return fail('Authentication required', 401)
+  }
 
-    // Get item to check current quantity (ensure it belongs to user)
-    const item = await prisma.item.findFirst({
-      where: { id: itemId, userId: user.id },
-    });
+  const body = await req.json().catch(() => null)
+  const { itemId, quantity, price } = body ?? {}
 
-    if (!item) {
-      return NextResponse.json({ error: 'Item not found' }, { status: 404 });
-    }
+  if (!Number.isInteger(itemId)) return fail('Invalid item', 400)
+  if (!Number.isInteger(quantity) || quantity <= 0) return fail('Quantity must be a whole number above 0', 400)
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return fail('Price must be above 0', 400)
 
-    if (item.quantity < quantity) {
-      return NextResponse.json(
-        { error: 'Not enough quantity in stock' },
-        { status: 400 }
-      );
-    }
+  try {
+    const sale = await prisma.$transaction(async (tx) => {
+      // Checking and reducing stock in one statement prevents overselling
+      const updated = await tx.item.updateMany({
+        where: { id: itemId, userId: user.id, quantity: { gte: quantity } },
+        data: { quantity: { decrement: quantity } },
+      })
+      if (updated.count === 0) return null
 
-    // Calculate total
-    const total = quantity * price;
+      const total = Math.round(quantity * price * 100) / 100
+      return tx.sale.create({ data: { itemId, quantity, price, total, userId: user.id } })
+    })
 
-    // Create sale and update item quantity in a single transaction
-    const [sale] = await prisma.$transaction([
-      prisma.sale.create({
-        data: { itemId, quantity, price, total, userId: user.id },
-      }),
-      prisma.item.update({
-        where: { id: itemId },
-        data: {
-          quantity: {
-            decrement: quantity,
-          },
-        },
-      }),
-    ]);
+    if (sale) return NextResponse.json(sale)
 
-    return NextResponse.json(sale);
+    const exists = await prisma.item.findFirst({ where: { id: itemId, userId: user.id } })
+    return exists ? fail('Not enough quantity in stock', 400) : fail('Item not found', 404)
   } catch (error) {
-    console.error('Error creating sale:', error);
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    console.error('[POST /api/sale]', error)
+    return fail('Couldn’t record the sale', 500)
   }
 }
 
 export async function GET(req: NextRequest) {
+  let user
   try {
-    const user = await requireAuth();
-    const { searchParams } = new URL(req.url);
-    const type = searchParams.get('type');
+    user = await requireAuth()
+  } catch {
+    return fail('Authentication required', 401)
+  }
 
+  const type = new URL(req.url).searchParams.get('type')
+
+  try {
     if (type === 'summary') {
-      // Return summary grouped by item (user-specific)
       const summary = await prisma.sale.groupBy({
         by: ['itemId'],
         where: { userId: user.id },
-        _sum: {
-          total: true,
-          quantity: true
-        },
-        _count: {
-          _all: true
-        },
-        orderBy: {
-          _sum: {
-            total: 'desc'
-          }
-        }
+        _sum: { total: true, quantity: true },
+        _count: { _all: true },
+        orderBy: { _sum: { total: 'desc' } },
       })
 
-      const withDetails = await Promise.all(summary.map(async (entry) => {
-        const item = await prisma.item.findFirst({
-          where: { id: entry.itemId, userId: user.id },
-          include: { category: true }
-        })
-        return {
-          ...entry,
-          itemName: item?.name || 'Unknown Item',
-          categoryId: item?.categoryId || null,
-          categoryName: item?.category?.name || 'Unknown Category'
-        }
-      }))
+      // One query for all items instead of one query per item
+      const items = await prisma.item.findMany({
+        where: { userId: user.id, id: { in: summary.map((s) => s.itemId) } },
+        include: { category: true },
+      })
+      const byId = new Map(items.map((i) => [i.id, i]))
 
-      return NextResponse.json(withDetails)
-    } else if (type === 'by-date') {
-      // Return sales grouped by date and category (user-specific)
+      return NextResponse.json(
+        summary.map((entry) => {
+          const item = byId.get(entry.itemId)
+          return {
+            ...entry,
+            itemName: item?.name ?? 'Unknown Item',
+            categoryId: item?.categoryId ?? null,
+            categoryName: item?.category?.name ?? 'Unknown Category',
+          }
+        })
+      )
+    }
+
+    if (type === 'by-date') {
       const sales = await prisma.sale.findMany({
         where: { userId: user.id },
-        include: {
-          item: {
-            select: {
-              categoryId: true
-            }
-          }
-        },
-        orderBy: {
-          createdAt: 'asc',
-        }
+        select: { total: true, createdAt: true, item: { select: { categoryId: true } } },
+        orderBy: { createdAt: 'asc' },
       })
 
-      const grouped: Record<string, Record<number, number>> = {}
+      const grouped = new Map<string, { date: string; categoryId: number; total: number }>()
+      for (const sale of sales) {
+        const date = sale.createdAt.toISOString().slice(0, 10)
+        const { categoryId } = sale.item
+        const key = `${date}:${categoryId}`
+        const row = grouped.get(key) ?? { date, categoryId, total: 0 }
+        row.total += sale.total
+        grouped.set(key, row)
+      }
 
-      sales.forEach((sale) => {
-        const date = sale.createdAt.toISOString().split('T')[0]
-        const categoryId = sale.item.categoryId
-
-        if (!grouped[date]) grouped[date] = {}
-        if (!grouped[date][categoryId]) grouped[date][categoryId] = 0
-
-        grouped[date][categoryId] += sale.total
-      })
-
-      const result = Object.entries(grouped).flatMap(([date, categoryTotals]) =>
-        Object.entries(categoryTotals).map(([categoryId, total]) => ({
-          date,
-          categoryId: parseInt(categoryId),
-          total,
-        }))
-      )
-
-      return NextResponse.json(result)
-    } else {
-      return NextResponse.json({ error: 'Invalid type parameter. Use ?type=summary or ?type=by-date' }, { status: 400 })
+      return NextResponse.json([...grouped.values()])
     }
+
+    return fail('Use ?type=summary or ?type=by-date', 400)
   } catch (error) {
     console.error('[GET /api/sale]', error)
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    return fail('Couldn’t load sales', 500)
   }
 }
